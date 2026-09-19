@@ -1,0 +1,8 @@
+.DS_Store
+*.pdf
+*.tar.gz
+pa2345_starter_code
+.git
+.gitignore
+.nessy
+build

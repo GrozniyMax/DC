@@ -2,3 +2,5 @@
 pa2.pdf
 pa2345_starter_code/
 *.tar.gz
+.nessy/
+build/
