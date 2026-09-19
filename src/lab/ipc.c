@@ -67,7 +67,9 @@ static void pump_channel(io_t * io, local_id from) {
             break;
         }
         if (n == 0) {
-            /* EOF: sender closed its write end. Mark the channel closed. */
+            /* EOF: sender closed its write end. Mark the channel closed and
+             * release the descriptor. */
+            close(fd);
             io->read_fd[io->id][from] = -1;
             break;
         }

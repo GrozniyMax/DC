@@ -250,8 +250,7 @@ static void process_transfer(io_t * io, const Message * msg,
  * Finalizes the dense, gap-filled balance history and sends its USED prefix
  * to the parent as a BALANCE_HISTORY message.
  */
-static void send_history(io_t * io, balance_t balance,
-                         const change_point * points, int point_cnt,
+static void send_history(io_t * io, const change_point * points, int point_cnt,
                          timestamp_t stop_t) {
     timestamp_t T = stop_t;
     for (int i = 0; i < point_cnt; ++i) {
@@ -366,7 +365,7 @@ static int child_work(io_t * io, balance_t initial_balance) {
              (int) get_physical_time(), (int) io->id);
     log_msg(buf);
 
-    send_history(io, balance, points, point_cnt, stop_t);
+    send_history(io, points, point_cnt, stop_t);
 
     return 0;
 }
@@ -426,7 +425,9 @@ int main(int argc, char * argv[]) {
         if (pid == 0) {
             io.id = id;
             close_unused_pipes(&io);
-            ipc_init_buffers(&io);
+            if (ipc_init_buffers(&io) != 0) {
+                return 1;
+            }
             open_logs();
             log_pipes_file(&io);
             int rc = child_work(&io, (balance_t) balances[id]);
@@ -438,7 +439,9 @@ int main(int argc, char * argv[]) {
 
     /* Parent (K) keeps its write ends so it can send TRANSFER / STOP. */
     close_unused_pipes(&io);
-    ipc_init_buffers(&io);
+    if (ipc_init_buffers(&io) != 0) {
+        return 1;
+    }
     open_logs();
     log_pipes_file(&io);
 
