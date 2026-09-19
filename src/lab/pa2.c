@@ -489,10 +489,13 @@ int main(int argc, char * argv[]) {
                         continue;
                     }
                     got[sid] = 1;
-                    ++hist_cnt;
                     size_t used = sizeof(local_id) + sizeof(uint8_t) +
                                   bh->s_history_len * sizeof(BalanceState);
-                    memcpy(&all.s_history[sid], msg.s_payload, used);
+                    /* print_history() reads s_history[0 .. s_history_len-1]
+                     * and labels each row by that entry's s_id, so store the
+                     * histories sequentially rather than by process id. */
+                    memcpy(&all.s_history[hist_cnt], msg.s_payload, used);
+                    ++hist_cnt;
                     break;
                 }
                 default:
