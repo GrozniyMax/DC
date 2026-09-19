@@ -459,41 +459,43 @@ int main(int argc, char * argv[]) {
         send_multicast(&io, &stop);
     }
 
-    /* Wait for DONE from all X children. */
-    {
-        Message msg;
-        for (int i = 0; i < x; ++i) {
-            if (receive_any(&io, &msg) != 0) {
-                return 1;
-            }
-        }
-    }
-
-    /* Collect a BALANCE_HISTORY message from each child and store by s_id. */
+    /* Collect DONE and BALANCE_HISTORY from all X children in a single
+     * dispatch loop so no message is ever dropped: a child's
+     * BALANCE_HISTORY can arrive before the parent has drained all DONE. */
     AllHistory all;
     all.s_history_len = (uint8_t) x;
+    int done_cnt = 0;
+    int hist_cnt = 0;
     {
         int got[MAX_PROCESS_ID + 1];
         memset(got, 0, sizeof got);
-        int collected = 0;
         Message msg;
-        while (collected < x) {
+        while (done_cnt < x || hist_cnt < x) {
             if (receive_any(&io, &msg) != 0) {
                 return 1;
             }
-            if (msg.s_header.s_type != BALANCE_HISTORY) {
-                continue;
+            switch (msg.s_header.s_type) {
+                case DONE:
+                    ++done_cnt;
+                    break;
+                case BALANCE_HISTORY: {
+                    const BalanceHistory * bh =
+                        (const BalanceHistory *) msg.s_payload;
+                    local_id sid = bh->s_id;
+                    if (sid < 1 || sid > x || got[sid] ||
+                        bh->s_history_len > MAX_T) {
+                        continue;
+                    }
+                    got[sid] = 1;
+                    ++hist_cnt;
+                    size_t used = sizeof(local_id) + sizeof(uint8_t) +
+                                  bh->s_history_len * sizeof(BalanceState);
+                    memcpy(&all.s_history[sid], msg.s_payload, used);
+                    break;
+                }
+                default:
+                    break;
             }
-            const BalanceHistory * bh = (const BalanceHistory *) msg.s_payload;
-            local_id sid = bh->s_id;
-            if (sid < 1 || sid > x || got[sid]) {
-                continue;
-            }
-            got[sid] = 1;
-            collected++;
-            size_t used = sizeof(local_id) + sizeof(uint8_t) +
-                          bh->s_history_len * sizeof(BalanceState);
-            memcpy(&all.s_history[sid], msg.s_payload, used);
         }
     }
 
