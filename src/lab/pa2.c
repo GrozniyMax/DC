@@ -259,8 +259,10 @@ static void send_history(io_t * io, balance_t balance,
             T = points[i].t;
         }
     }
-    if (T > MAX_T) {
-        T = MAX_T;
+    /* print_history() requires every s_time < MAX_T, and s_history_len is a
+     * uint8_t, so the largest usable timestamp is MAX_T - 1 (length MAX_T). */
+    if (T >= MAX_T) {
+        T = MAX_T - 1;
     }
 
     BalanceHistory hist;
