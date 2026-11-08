@@ -1,12 +1,8 @@
-/**
- * @file ipc.c
- * @brief Non-blocking, busy-poll IPC implementation for PA2.
- *
- * The library talks over one unidirectional pipe per ordered pair of
- * processes. All pipe descriptors are switched to O_NONBLOCK; reads are
- * performed into per-sender reassembly buffers, and receive()/receive_any()
- * busy-poll those buffers until a complete message (header + exact payload)
- * has arrived. No select()/poll()/threads/shared memory are used.
+/*
+ * Неблокирующий IPC: по одной однонаправленной pipe на упорядоченную пару
+ * процессов, все дескрипторы в O_NONBLOCK. receive()/receive_any() крутятся
+ * в busy-poll, пока не соберут полное сообщение (заголовок + точный payload).
+ * Никаких select/poll/потоков/разделяемой памяти.
  */
 
 #include "ipc.h"
@@ -19,12 +15,12 @@
 #include <string.h>
 #include <unistd.h>
 
-/* Total message length in bytes: header plus real payload. */
+/* длина сообщения: заголовок плюс реальный payload */
 static size_t get_message_len(const Message * msg) {
     return sizeof(MessageHeader) + msg->s_header.s_payload_len;
 }
 
-/* Switch a descriptor to O_NONBLOCK. Idempotent; safe to call repeatedly. */
+/* переключаем дескриптор в O_NONBLOCK (идемпотентно) */
 static int set_nonblocking(int fd) {
     int flags = fcntl(fd, F_GETFL, 0);
     if (flags < 0) {
@@ -36,39 +32,37 @@ static int set_nonblocking(int fd) {
     return 0;
 }
 
-/* Drain as many bytes as are currently available from channel `from` into its
- * reassembly buffer. On EOF the channel's read fd is set to -1 so that it is
- * never pumped again (and thus never spins forever). A short read is fine: we
- * loop until EAGAIN, EOF, or the fixed-size block is full. */
+/* выгребаем доступные байты из канала `from` в его буфер. на EOF ставим
+ * read-fd в -1, чтобы больше не качать этот канал и не крутиться вечно. */
 static void pump_channel(io_t * io, local_id from) {
     if (from < 0 || from >= io->process_cnt || from == io->id) {
         return;
     }
     int fd = io->read_fd[io->id][from];
     if (fd < 0) {
-        return; /* channel already closed or invalid */
+        return; /* канал уже закрыт */
     }
     if (set_nonblocking(fd) != 0) {
-        return; /* cannot switch to non-blocking; skip this round */
+        return; /* не смогли включить nonblock; пропускаем раунд */
     }
     size_t block_off = (size_t) from * MAX_MESSAGE_LEN;
     for (;;) {
         size_t used = io->inlen[from];
         if (used >= MAX_MESSAGE_LEN) {
-            break; /* reassembly block is full */
+            break; /* буфер канала заполнен */
         }
         ssize_t n = read(fd, io->inbuf + block_off + used, MAX_MESSAGE_LEN - used);
         if (n < 0) {
             if (errno == EINTR) {
                 continue;
             }
-            /* EAGAIN/EWOULDBLOCK (or any other read error): no more data right
-             * now, stop pumping this channel. */
+            /* EAGAIN/EWOULDBLOCK (или любая ошибка): данных сейчас нет,
+             * прекращаем качать этот канал */
             break;
         }
         if (n == 0) {
-            /* EOF: sender closed its write end. Mark the channel closed and
-             * release the descriptor. */
+            /* EOF: отправитель закрыл write-конец. помечаем канал закрытым
+             * и освобождаем дескриптор. */
             close(fd);
             io->read_fd[io->id][from] = -1;
             break;
@@ -77,8 +71,8 @@ static void pump_channel(io_t * io, local_id from) {
     }
 }
 
-/* If a full message is buffered on channel `from`, copy it into *msg, shift any
- * trailing bytes to the front of the channel block, and return 1; else 0. */
+/* если в канале `from` накопилось целое сообщение — копируем в *msg,
+ * сдвигаем хвост к началу блока и возвращаем 1, иначе 0 */
 static int extract_message(io_t * io, local_id from, Message * msg) {
     if (from < 0 || from >= io->process_cnt) {
         return 0;
@@ -91,7 +85,7 @@ static int extract_message(io_t * io, local_id from, Message * msg) {
     const MessageHeader * hdr = (const MessageHeader *) (io->inbuf + block_off);
     size_t total = sizeof(MessageHeader) + hdr->s_payload_len;
     if (total > used) {
-        return 0; /* incomplete message */
+        return 0; /* сообщение ещё не пришло целиком */
     }
     memcpy(msg, io->inbuf + block_off, total);
     size_t remaining = used - total;
@@ -140,7 +134,7 @@ int send(void * self, local_id dst, const Message * msg) {
                 continue;
             }
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                continue; /* pipe momentarily full: retry */
+                continue; /* pipe временно полна: пробуем ещё */
             }
             return -1;
         }
@@ -175,7 +169,7 @@ int receive(void * self, local_id from, Message * msg) {
         if (extract_message(io, from, msg)) {
             return 0;
         }
-        /* Channel closed (EOF) and no buffered message: nothing more to read. */
+        /* канал закрыт (EOF) и сообщений в буфере нет — читать больше нечего */
         if (io->read_fd[io->id][from] < 0) {
             return -1;
         }
