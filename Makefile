@@ -1,7 +1,7 @@
 # Convenience wrappers around the Docker build/run/pack workflow.
 # Everything is compiled and executed inside the container.
 
-.PHONY: build run_p tar clean
+.PHONY: build run_p tar test clean
 
 # The assignment targets x86-64 Linux and the provided libruntime.so is x86-64,
 # so the container must be built/run for linux/amd64 (emulated on Apple Silicon).
@@ -25,6 +25,10 @@ tar:
 	tar -czf build/pa2.tar.gz -C build pa2 && \
 	rm -rf build/pa2 && \
 	echo "Created build/pa2.tar.gz"
+
+# Run the auto test suite (strict build + functional + negative cases).
+test:
+	bash test/run_tests.sh
 
 # Remove the built image and build artifacts.
 clean:
