@@ -13,7 +13,6 @@
 
 #define MAX_CHILDREN 10
 
-/* точка изменения баланса, нужна для плотной истории */
 typedef struct {
     timestamp_t t;
     balance_t   b;
@@ -22,11 +21,6 @@ typedef struct {
 static FILE * event_log_fp;
 static FILE * pipes_log_fp;
 
-/* ------------------------------------------------------------------------ */
-/* Логирование                                                              */
-/* ------------------------------------------------------------------------ */
-
-/* обнуляем оба лога при старте (только родитель, до fork) */
 static void reset_log_files(void) {
     FILE * f = fopen(events_log, "w");
     if (f) {
@@ -38,13 +32,11 @@ static void reset_log_files(void) {
     }
 }
 
-/* открываем логи текущего процесса в режиме дописывания */
 static void open_logs(void) {
     event_log_fp = fopen(events_log, "a");
     pipes_log_fp = fopen(pipes_log, "a");
 }
 
-/* пишем строку и в stdout, и в events.log */
 static void log_msg(const char * s) {
     fputs(s, stdout);
     fflush(stdout);
@@ -54,7 +46,6 @@ static void log_msg(const char * s) {
     }
 }
 
-/* сбрасываем открытые read/write дескрипторы процесса в pipes.log */
 static void log_pipes_file(const io_t * io) {
     if (!pipes_log_fp) {
         return;
@@ -77,10 +68,6 @@ static void log_pipes_file(const io_t * io) {
     fflush(pipes_log_fp);
 }
 
-/* ------------------------------------------------------------------------ */
-/* Каналы и fork                                                            */
-/* ------------------------------------------------------------------------ */
-
 static void init_io(io_t * io, int n) {
     io->id = PARENT_ID;
     io->process_cnt = n;
@@ -96,7 +83,6 @@ static void init_io(io_t * io, int n) {
     }
 }
 
-/* одна pipe на каждую упорядоченную пару процессов */
 static int create_pipes(io_t * io) {
     int n = io->process_cnt;
     for (local_id i = 0; i < n; ++i) {
@@ -115,8 +101,7 @@ static int create_pipes(io_t * io) {
     return 0;
 }
 
-/* закрываем все чужие дескрипторы. родитель оставляет свои write-концы:
- * он же шлёт TRANSFER и STOP детям. */
+/* родитель оставляет свои write-концы: он же шлёт TRANSFER и STOP детям */
 static void close_unused_pipes(io_t * io) {
     int n = io->process_cnt;
     for (local_id i = 0; i < n; ++i) {
@@ -139,10 +124,6 @@ static void close_unused_pipes(io_t * io) {
     }
 }
 
-/* ------------------------------------------------------------------------ */
-/* Сообщения                                                                */
-/* ------------------------------------------------------------------------ */
-
 static void msg_set_header(Message * msg, int16_t type, uint16_t payload_len) {
     msg->s_header.s_magic = MESSAGE_MAGIC;
     msg->s_header.s_type = type;
@@ -150,12 +131,6 @@ static void msg_set_header(Message * msg, int16_t type, uint16_t payload_len) {
     msg->s_header.s_local_time = get_physical_time();
 }
 
-/* ------------------------------------------------------------------------ */
-/* transfer() и плотная история баланса                                     */
-/* ------------------------------------------------------------------------ */
-
-/* шлём TRANSFER из src в dst и ждём ACK от получателя.
- * вызывает bank_robbery() в родителе. */
 void transfer(void * parent_data, local_id src, local_id dst, balance_t amount) {
     TransferOrder order;
     order.s_src = src;
@@ -171,7 +146,6 @@ void transfer(void * parent_data, local_id src, local_id dst, balance_t amount) 
     receive(parent_data, dst, &ack);
 }
 
-/* кладём точку изменения баланса, аккуратно чтобы не выйти за MAX_T+1 */
 static void append_point(timestamp_t t, balance_t b,
                          change_point * points, int * point_cnt) {
     if (*point_cnt <= MAX_T) {
@@ -181,8 +155,6 @@ static void append_point(timestamp_t t, balance_t b,
     }
 }
 
-/* ребёнок обработал TRANSFER: источник списывает и шлёт дальше,
- * получатель начисляет и ACK'ает родителю. */
 static void process_transfer(io_t * io, const Message * msg,
                              balance_t * balance,
                              change_point * points, int * point_cnt) {
@@ -197,7 +169,6 @@ static void process_transfer(io_t * io, const Message * msg,
                  (int) t, (int) io->id,
                  (int) order->s_amount, (int) order->s_dst);
         log_msg(buf);
-        /* пересылаем тот же TRANSFER получателю без изменений */
         send(io, order->s_dst, msg);
     } else if (order->s_dst == io->id) {
         timestamp_t t = get_physical_time();
@@ -207,15 +178,12 @@ static void process_transfer(io_t * io, const Message * msg,
                  (int) t, (int) io->id,
                  (int) order->s_amount, (int) order->s_src);
         log_msg(buf);
-        /* подтверждаем родителю */
         Message ack;
         msg_set_header(&ack, ACK, 0);
         send(io, PARENT_ID, &ack);
     }
 }
 
-/* собираем плотную историю (с gap-fill) и шлём родителю только
- * использованный префикс. */
 static void send_history(io_t * io, const change_point * points, int point_cnt,
                          timestamp_t stop_t) {
     timestamp_t T = stop_t;
@@ -225,7 +193,7 @@ static void send_history(io_t * io, const change_point * points, int point_cnt,
         }
     }
     /* print_history() требует s_time < MAX_T, а s_history_len — uint8_t,
-     * так что последний валидный момент времени это MAX_T - 1. */
+     * поэтому последний валидный момент времени это MAX_T - 1. */
     if (T >= MAX_T) {
         T = MAX_T - 1;
     }
@@ -252,10 +220,6 @@ static void send_history(io_t * io, const change_point * points, int point_cnt,
     send(io, PARENT_ID, &msg);
 }
 
-/* ------------------------------------------------------------------------ */
-/* Поведение ребёнка (C)                                                    */
-/* ------------------------------------------------------------------------ */
-
 static int child_work(io_t * io, balance_t initial_balance) {
     int n = io->process_cnt;
     balance_t balance = initial_balance;
@@ -267,7 +231,6 @@ static int child_work(io_t * io, balance_t initial_balance) {
     char buf[256];
     Message msg;
 
-    /* ---- Фаза 1: STARTED ------------------------------------------- */
     snprintf(buf, sizeof buf, log_started_fmt,
              (int) get_physical_time(), (int) io->id,
              (int) getpid(), (int) getppid(), (int) balance);
@@ -290,7 +253,6 @@ static int child_work(io_t * io, balance_t initial_balance) {
              (int) get_physical_time(), (int) io->id);
     log_msg(buf);
 
-    /* ---- Фаза 2: основной цикл ------------------------------------- */
     for (;;) {
         if (receive_any(io, &msg) != 0) {
             return -1;
@@ -302,7 +264,6 @@ static int child_work(io_t * io, balance_t initial_balance) {
         }
     }
 
-    /* ---- Фаза 3: DONE и история ------------------------------------ */
     timestamp_t stop_t = get_physical_time();
 
     snprintf(buf, sizeof buf, log_done_fmt,
@@ -314,8 +275,6 @@ static int child_work(io_t * io, balance_t initial_balance) {
     memcpy(done.s_payload, buf, strlen(buf));
     send_multicast(io, &done);
 
-    /* ждём DONE от остальных детей (n-2 штуки), не теряя при этом
-     * пересылаемые дальше TRANSFER */
     int done_cnt = 0;
     while (done_cnt < n - 2) {
         if (receive_any(io, &msg) != 0) {
@@ -336,12 +295,6 @@ static int child_work(io_t * io, balance_t initial_balance) {
     return 0;
 }
 
-/* ------------------------------------------------------------------------ */
-/* Разбор аргументов (вручную, без getopt)                                  */
-/* ------------------------------------------------------------------------ */
-
-/* парсим "-p X b1 ... bX", заполняем balances[1..X] и возвращаем X.
- * -1, если аргументов не хватает или они невалидны. */
 static int parse_args(int argc, char * argv[], int balances[MAX_CHILDREN + 1]) {
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "-p") == 0 && i + 1 < argc) {
@@ -350,7 +303,7 @@ static int parse_args(int argc, char * argv[], int balances[MAX_CHILDREN + 1]) {
                 return -1;
             }
             if (i + 1 + x >= argc) {
-                return -1; /* балансов не хватает */
+                return -1;
             }
             for (int k = 1; k <= x; ++k) {
                 balances[k] = atoi(argv[i + 1 + k]);
@@ -361,17 +314,13 @@ static int parse_args(int argc, char * argv[], int balances[MAX_CHILDREN + 1]) {
     return -1;
 }
 
-/* ------------------------------------------------------------------------ */
-/* main                                                                     */
-/* ------------------------------------------------------------------------ */
-
 int main(int argc, char * argv[]) {
     int balances[MAX_CHILDREN + 1];
     int x = parse_args(argc, argv, balances);
     if (x < 1 || x > MAX_CHILDREN) {
         return 1;
     }
-    int n = x + 1; /* родитель + X детей */
+    int n = x + 1;
 
     reset_log_files();
 
@@ -401,7 +350,6 @@ int main(int argc, char * argv[]) {
         }
     }
 
-    /* родитель (K) держит write-концы, чтобы слать TRANSFER и STOP */
     close_unused_pipes(&io);
     if (ipc_init_buffers(&io) != 0) {
         return 1;
@@ -409,7 +357,6 @@ int main(int argc, char * argv[]) {
     open_logs();
     log_pipes_file(&io);
 
-    /* ждём STARTED от всех X детей */
     {
         Message msg;
         for (int i = 0; i < x; ++i) {
@@ -421,16 +368,12 @@ int main(int argc, char * argv[]) {
 
     bank_robbery(&io, (local_id) x);
 
-    /* шлём STOP всем детям */
     {
         Message stop;
         msg_set_header(&stop, STOP, 0);
         send_multicast(&io, &stop);
     }
 
-    /* DONE и BALANCE_HISTORY собираем одним циклом: история ребёнка может
-     * прийти раньше, чем родитель вычитает все DONE — разбивать на два
-     * отдельных цикла нельзя, потеряем сообщение. */
     AllHistory all;
     all.s_history_len = (uint8_t) x;
     int done_cnt = 0;
@@ -459,8 +402,8 @@ int main(int argc, char * argv[]) {
                     size_t used = sizeof(local_id) + sizeof(uint8_t) +
                                   bh->s_history_len * sizeof(BalanceState);
                     /* print_history() идёт по s_history[0..len-1] и подписывает
-                     * строку полем s_id записи, поэтому складываем истории
-                     * подряд, а не по id процесса. */
+                     * строку полем s_id записи, поэтому истории кладём подряд,
+                     * а не по id процесса. */
                     memcpy(&all.s_history[hist_cnt], msg.s_payload, used);
                     ++hist_cnt;
                     break;
@@ -473,7 +416,6 @@ int main(int argc, char * argv[]) {
 
     print_history(&all);
 
-    /* ждём завершения всех детей */
     for (local_id id = 1; id < n; ++id) {
         if (io.child_pids[id] > 0) {
             waitpid(io.child_pids[id], NULL, 0);
