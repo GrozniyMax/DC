@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <sys/types.h>
 
@@ -93,6 +94,14 @@ static int create_pipes(io_t * io) {
             int p[2];
             if (pipe(p) != 0) {
                 return -1;
+            }
+            int fl = fcntl(p[0], F_GETFL, 0);
+            if (fl >= 0) {
+                fcntl(p[0], F_SETFL, fl | O_NONBLOCK);
+            }
+            fl = fcntl(p[1], F_GETFL, 0);
+            if (fl >= 0) {
+                fcntl(p[1], F_SETFL, fl | O_NONBLOCK);
             }
             io->write_fd[i][j] = p[1]; /* i пишет */
             io->read_fd[j][i] = p[0];  /* j читает */
@@ -330,6 +339,8 @@ int main(int argc, char * argv[]) {
         return 1;
     }
 
+    open_logs();
+
     for (local_id id = 1; id < n; ++id) {
         pid_t pid = fork();
         if (pid < 0) {
@@ -341,7 +352,6 @@ int main(int argc, char * argv[]) {
             if (ipc_init_buffers(&io) != 0) {
                 return 1;
             }
-            open_logs();
             log_pipes_file(&io);
             int rc = child_work(&io, (balance_t) balances[id]);
             return rc;
@@ -354,7 +364,6 @@ int main(int argc, char * argv[]) {
     if (ipc_init_buffers(&io) != 0) {
         return 1;
     }
-    open_logs();
     log_pipes_file(&io);
 
     {
