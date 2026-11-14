@@ -1,0 +1,34 @@
+Failed, see logs below and attachment:
+
+Verifying pa3.tar.gz
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.quarantine'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.quarantine'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.quarantine'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.quarantine'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.quarantine'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.quarantine'
+Compilation                                                                     [OK]
+No compilation warnings                                                         [OK]
+Testing pa3 with 5 child processes:
+events.log must be opened with O_APPEND flag
+Test parent:                                                                    
+Pipes created before fork()                                                     [OK]
+Parent forked right number of children processes                                [OK]
+Parent waited all children                                                      [OK]
+events.log opened before fork                                                   [OK]
+events.log fd has flag O_APPEND                                                 [OK]
+
+Test topology:                                                                  
+Multiple processes in topology                                                  [OK]
+Each pipe fd must be opened by single process only                              [OK]
+Each process has right number of pipe fds                                       [OK]
+Topology is fully connected                                                     [OK]
+
+O_NONBLOCK flag set for all pipes                                               [OK]
+
+0: process 1 (pid  6191, parent  6190) has STARTED with balance $10
+Receiving payload from fd=13 (size=4096), but haven't received header yet!
+Verifier died with signal 11, without coredump
+Additional info is in pa3_results.tar.gz.gpg,
+use 'gpg -d pa3_results.tar.gz.gpg > pa3_results.tar.gz' with passphrase '12345' to decrypt.
+
