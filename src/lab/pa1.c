@@ -1,17 +1,3 @@
-/**
- * @file pa1.c
- * @brief Драйвер лабораторной работы №1.
- *
- * Родительский процесс (локальный id 0) настраивает полносвязную топологию из
- * неименованных каналов, создаёт X дочерних процессов через fork() и далее
- * только следит за ними. Каждый дочерний процесс синхронизируется со всеми
- * остальными процессами с помощью multicast-сообщений STARTED и DONE, как
- * описано в задании.
- *
- * Сборка (Linux):  clang -std=c99 -Wall -pedantic *.c
- * Запуск:          ./pa1 -p X        (X = число дочерних процессов, 1..10)
- */
-
 #include "common.h"
 #include "io.h"
 #include "ipc.h"
@@ -29,11 +15,6 @@
 static FILE * event_log_fp;
 static FILE * pipes_log_fp;
 
-/* ------------------------------------------------------------------------ */
-/* Вспомогательные функции логирования                                      */
-/* ------------------------------------------------------------------------ */
-
-/** Очищает файлы логов перед началом нового запуска. */
 static void reset_log_files(void) {
     FILE * f = fopen(events_log, "w");
     if (f) {
@@ -45,13 +26,11 @@ static void reset_log_files(void) {
     }
 }
 
-/** Открывает файлы логов процесса в режиме добавления (append). */
 static void open_logs(void) {
     event_log_fp = fopen(events_log, "a");
     pipes_log_fp = fopen(pipes_log, "a");
 }
 
-/** Пишет строку в stdout (терминал) и в events.log. */
 static void log_msg(const char * s) {
     fputs(s, stdout);
     fflush(stdout);
@@ -61,7 +40,6 @@ static void log_msg(const char * s) {
     }
 }
 
-/** Выводит открытые дескрипторы каналов этого процесса в pipes.log. */
 static void log_pipes_file(const io_t * io) {
     if (!pipes_log_fp) {
         return;
@@ -84,10 +62,6 @@ static void log_pipes_file(const io_t * io) {
     fflush(pipes_log_fp);
 }
 
-/* ------------------------------------------------------------------------ */
-/* Настройка ввода-вывода                                                    */
-/* ------------------------------------------------------------------------ */
-
 static void init_io(io_t * io, int n) {
     io->id = PARENT_ID;
     io->process_cnt = n;
@@ -101,7 +75,6 @@ static void init_io(io_t * io, int n) {
     }
 }
 
-/** Создаёт по одному каналу для каждой упорядоченной пары процессов (сетка). */
 static int create_pipes(io_t * io) {
     int n = io->process_cnt;
     for (local_id i = 0; i < n; ++i) {
@@ -113,18 +86,13 @@ static int create_pipes(io_t * io) {
             if (pipe(p) != 0) {
                 return -1;
             }
-            io->write_fd[i][j] = p[1]; /* отправитель i пишет */
-            io->read_fd[j][i] = p[0];  /* получатель j читает */
+            io->write_fd[i][j] = p[1];
+            io->read_fd[j][i] = p[0];
         }
     }
     return 0;
 }
 
-/**
- * Закрывает все дескрипторы, не принадлежащие этому процессу, т.е. все каналы,
- * где процесс не является ни отправителем, ни получателем. Родитель
- * дополнительно закрывает свои концы записи, так как он никогда не отправляет.
- */
 static void close_unused_pipes(io_t * io) {
     int n = io->process_cnt;
     for (local_id i = 0; i < n; ++i) {
@@ -144,6 +112,7 @@ static void close_unused_pipes(io_t * io) {
             }
         }
     }
+    /* Родитель только принимает сообщения, поэтому закрывает свои write-концы. */
     if (io->id == PARENT_ID) {
         for (local_id j = 1; j < n; ++j) {
             if (io->write_fd[0][j] >= 0) {
@@ -154,7 +123,6 @@ static void close_unused_pipes(io_t * io) {
     }
 }
 
-/** Заполняет заголовок сообщения и копирует строковое тело в буфер. */
 static void msg_init(Message * msg, int16_t type, const char * payload) {
     msg->s_header.s_magic = MESSAGE_MAGIC;
     msg->s_header.s_type = type;
@@ -164,16 +132,11 @@ static void msg_init(Message * msg, int16_t type, const char * payload) {
     memcpy(msg->s_payload, payload, len);
 }
 
-/* ------------------------------------------------------------------------ */
-/* Поведение процесса                                                        */
-/* ------------------------------------------------------------------------ */
-
 static int child_work(io_t * io) {
     int n = io->process_cnt;
     char buf[256];
     Message msg;
 
-    /* Фаза 1: сообщить о STARTED и дождаться всех остальных дочерних. */
     snprintf(buf, sizeof buf, log_started_fmt,
              (int) io->id, (int) getpid(), (int) getppid());
     log_msg(buf);
@@ -192,9 +155,6 @@ static int child_work(io_t * io) {
     snprintf(buf, sizeof buf, log_received_all_started_fmt, (int) io->id);
     log_msg(buf);
 
-    /* Фаза 2: в этом задании полезной работы нет. */
-
-    /* Фаза 3: сообщить о DONE и дождаться всех остальных дочерних. */
     snprintf(buf, sizeof buf, log_done_fmt, (int) io->id);
     log_msg(buf);
     msg_init(&msg, DONE, buf);
@@ -215,11 +175,6 @@ static int child_work(io_t * io) {
     return 0;
 }
 
-/**
- * Разбирает аргумент командной строки "-p X". Возвращает X или -1, если
- * аргумент отсутствует или некорректен. Разбирается вручную (без getopt),
- * чтобы не было предупреждений при `clang -std=c99 -Wall -pedantic`.
- */
 static int parse_args(int argc, char * argv[]) {
     int x = -1;
     for (int i = 1; i < argc; ++i) {
@@ -235,7 +190,7 @@ int main(int argc, char * argv[]) {
     if (x < 1 || x > MAX_CHILDREN) {
         return 1;
     }
-    int n = x + 1; /* общее число процессов: родитель + X дочерних */
+    int n = x + 1;
 
     reset_log_files();
 
@@ -256,18 +211,16 @@ int main(int argc, char * argv[]) {
             open_logs();
             log_pipes_file(&io);
             int rc = child_work(&io);
-            return rc; /* дочерний процесс не должен продолжать цикл fork */
+            return rc;
         } else {
             io.child_pids[id] = pid;
         }
     }
 
-    /* Родитель: оставляет только свои концы чтения, затем следит за детьми. */
     close_unused_pipes(&io);
     open_logs();
     log_pipes_file(&io);
 
-    /* Родитель обязан получить STARTED и DONE от каждого ребёнка. */
     for (local_id from = 1; from < n; ++from) {
         Message m;
         if (receive(&io, from, &m) != 0) {
@@ -281,7 +234,6 @@ int main(int argc, char * argv[]) {
         }
     }
 
-    /* Дождаться завершения всех дочерних процессов. */
     for (local_id id = 1; id < n; ++id) {
         if (io.child_pids[id] > 0) {
             waitpid(io.child_pids[id], NULL, 0);

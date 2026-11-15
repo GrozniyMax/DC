@@ -1,25 +1,13 @@
-/**
- * @file ipc.c
- * @brief Реализация интерфейса обмена сообщениями, объявленного в ipc.h.
- *
- * Библиотека построена поверх однонаправленных неименованных каналов. Для
- * каждой упорядоченной пары процессов (отправитель, получатель) создаётся один
- * канал; процесс пишет в канал через свой конец записи и читает из каналов
- * через принадлежащие ему концы чтения.
- */
-
 #include "ipc.h"
 #include "io.h"
 
 #include <errno.h>
 #include <unistd.h>
 
-/** Полная длина сообщения в байтах: заголовок плюс реальное тело. */
 static size_t get_message_len(const Message * msg) {
     return sizeof(MessageHeader) + msg->s_header.s_payload_len;
 }
 
-/** Читает ровно @p len байт из @p fd, повторяя при коротких чтениях и EINTR. */
 static int read_full(int fd, void * buf, size_t len) {
     char * p = (char *) buf;
     size_t got = 0;
@@ -32,14 +20,13 @@ static int read_full(int fd, void * buf, size_t len) {
             return -1;
         }
         if (n == 0) {
-            return -1; /* неожиданный конец файла (EOF) */
+            return -1;
         }
         got += (size_t) n;
     }
     return 0;
 }
 
-/** Пишет ровно @p len байт в @p fd, повторяя при коротких записях и EINTR. */
 static int write_full(int fd, const void * buf, size_t len) {
     const char * p = (const char *) buf;
     size_t done = 0;
