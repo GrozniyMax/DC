@@ -112,7 +112,6 @@ static void close_unused_pipes(io_t * io) {
             }
         }
     }
-    /* Родитель только принимает сообщения, поэтому закрывает свои write-концы. */
     if (io->id == PARENT_ID) {
         for (local_id j = 1; j < n; ++j) {
             if (io->write_fd[0][j] >= 0) {
