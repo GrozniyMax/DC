@@ -69,6 +69,7 @@ static void init_io(io_t * io, int n) {
     io->process_cnt = n;
     io->request_time = NO_REQUEST;
     for (local_id i = 0; i <= MAX_PROCESS_ID; ++i) {
+        io->requests[i] = NO_REQUEST;
         io->child_pids[i] = -1;
         for (local_id j = 0; j <= MAX_PROCESS_ID; ++j) {
             io->read_fd[i][j] = -1;
@@ -157,6 +158,9 @@ static int handle_message(io_t * io) {
         return -1;
     }
     local_id from = io->last_from;
+    if (from <= PARENT_ID || from >= io->process_cnt || from == io->id) {
+        return -1;
+    }
     switch (msg.s_header.s_type) {
         case CS_REQUEST: {
             /* Свой более ранний запрос имеет приоритет; ответим при выходе. */

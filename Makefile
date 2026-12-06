@@ -1,5 +1,5 @@
 PLATFORM := linux/amd64
-LAB ?= pa4
+LAB ?= pa5
 BASE_IMAGE ?= ubuntu:22.04
 .PHONY: build run test tar check-tar
 build:

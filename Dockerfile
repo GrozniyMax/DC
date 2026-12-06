@@ -5,7 +5,7 @@ RUN if ! command -v clang >/dev/null || ! command -v python3 >/dev/null; then ap
     && rm -rf /var/lib/apt/lists/*; fi
 WORKDIR /app
 COPY src /app
-ARG LAB=pa4
+ARG LAB=pa5
 RUN clang -std=c99 -Wall -Wextra -Werror -pedantic -Istarter lab/ipc.c lab/${LAB}.c -Lstarter -lruntime -o ${LAB}
 ENV LAB=${LAB}
 ENV LD_LIBRARY_PATH=/app/starter
