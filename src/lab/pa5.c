@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "common.h"
 #include "io.h"
 #include "ipc.h"
@@ -16,20 +18,16 @@
 static FILE * event_log_fp;
 static FILE * pipes_log_fp;
 
-static void reset_log_files(void) {
-    FILE * f = fopen(events_log, "w");
-    if (f) {
-        fclose(f);
+static FILE * open_log(const char * path) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0666);
+    if (fd < 0) {
+        return NULL;
     }
-    f = fopen(pipes_log, "w");
-    if (f) {
-        fclose(f);
+    FILE * stream = fdopen(fd, "a");
+    if (!stream) {
+        close(fd);
     }
-}
-
-static void open_logs(void) {
-    event_log_fp = fopen(events_log, "a");
-    pipes_log_fp = fopen(pipes_log, "a");
+    return stream;
 }
 
 static void log_msg(const char * s) {
@@ -242,10 +240,6 @@ static int all_done(const io_t * io) {
 }
 
 static int child_work(io_t * io, int mutex) {
-    /* Выданная библиотека print() пишет в fd 2; вывод программы направляем в stdout. */
-    if (dup2(STDOUT_FILENO, STDERR_FILENO) < 0) {
-        return -1;
-    }
     char buf[256];
     Message msg;
     snprintf(buf, sizeof buf, log_started_fmt,
@@ -337,7 +331,15 @@ int main(int argc, char * argv[]) {
     if (count < 1) {
         return 1;
     }
-    reset_log_files();
+    event_log_fp = open_log(events_log);
+    if (!event_log_fp) {
+        return 1;
+    }
+    pipes_log_fp = open_log(pipes_log);
+    if (!pipes_log_fp) {
+        fclose(event_log_fp);
+        return 1;
+    }
     io_t io;
     init_io(&io, count + 1);
     if (create_pipes(&io) != 0) {
@@ -354,7 +356,6 @@ int main(int argc, char * argv[]) {
             if (ipc_init_buffers(&io) != 0) {
                 return 1;
             }
-            open_logs();
             log_pipes_file(&io);
             int rc = child_work(&io, mutex);
             cleanup(&io);
@@ -366,7 +367,6 @@ int main(int argc, char * argv[]) {
     if (ipc_init_buffers(&io) != 0) {
         return 1;
     }
-    open_logs();
     log_pipes_file(&io);
     for (local_id id = 1; id < io.process_cnt; ++id) {
         Message msg;
