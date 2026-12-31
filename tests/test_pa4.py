@@ -2,6 +2,7 @@ import os
 import re
 import subprocess
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 APP = '/app/pa4'
@@ -16,16 +17,18 @@ def run_case(n, mutex, probe=False):
         result = subprocess.run(args, cwd=cwd, env=env, capture_output=True,
                                 text=True, timeout=45)
         assert result.returncode == 0, (args, result.returncode, result.stderr)
-        assert not result.stderr, result.stderr
         events = Path(cwd, 'events.log').read_text()
         lines = events.splitlines(keepends=True)
         assert len(lines) == 4 * n, events
-        output = result.stdout
-        # Удаляем целые служебные строки: print() может быть прерван
-        # выводом события между любыми двумя символами, в том числе цифрами.
-        for line in lines:
-            assert line in output, (line, output)
-            output = output.replace(line, '', 1)
+        if probe:
+            assert not result.stderr, result.stderr
+            output = result.stdout
+            for line in lines:
+                assert line in output, (line, output)
+                output = output.replace(line, '', 1)
+        else:
+            assert Counter(result.stdout.splitlines(keepends=True)) == Counter(lines)
+            output = result.stderr
         operations = re.findall(
             r'process (\d+) is doing (\d+) iteration out of (\d+)\n', output)
         if mutex or n == 1:
@@ -54,7 +57,7 @@ def run_case(n, mutex, probe=False):
 
 
 checks = 0
-for n in (1, 2, 3, 5, 10):
+for n in (1, 2, 3, 5, 9, 10):
     for mutex in (False, True):
         run_case(n, mutex)
         checks += 1
@@ -70,6 +73,6 @@ for args in ([], ['-p'], ['-p', '0'], ['-p', '11'], ['-p', '-1'],
     assert result.returncode != 0 and not result.stderr, args
     checks += 1
 result = subprocess.run([APP, '--mutexl', '-p', '1'], capture_output=True, timeout=10)
-assert result.returncode == 0 and not result.stderr
+assert result.returncode == 0 and len(result.stderr.splitlines()) == 5
 checks += 1
 print(f'PASS: {checks} cases, including 15 overlap checks with delayed print()')
